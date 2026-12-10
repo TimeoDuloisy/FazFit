@@ -160,6 +160,15 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 .fig svg{width:100%;max-width:340px;height:auto;display:block}
 .fig figcaption{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;text-align:center}
 .sessfig svg{max-width:250px}
+.actbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 18px rgba(0,0,0,.08);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px))}
+.actbar .wrap{display:flex;flex-direction:column;gap:10px}
+.stepper{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px;align-items:center}
+.stepper .inp{text-align:center;font-size:22px;padding:6px 4px}
+.stepper button{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);font-size:22px;font-weight:600;color:var(--fg)}
+.actbar .lab{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px}
+.actspace{height:190px}
+.fixrow{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.fixrow .inp{width:84px;text-align:center;min-height:40px;padding:6px}
 .pill.hr{background:color-mix(in srgb,var(--muscle) 14%,transparent);color:var(--muscle)}
 .mdot{width:9px;height:9px;border-radius:50%;background:var(--muscle);flex:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -1240,7 +1249,18 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
   const u=settings.unit;
   const now=useTick(true);
   const [confirmQuit,setConfirmQuit]=useState(false);
+  const [figOpen,setFigOpen]=useState(null);   // null = automatique (ouverte à la 1re série d'un exercice)
+  const [fixOpen,setFixOpen]=useState(false);
   const day=session.day, P=session.P, steps=session.steps;
+  // garde l'écran allumé pendant la séance (le minuteur de repos et ses bips en dépendent)
+  useEffect(()=>{
+    let lock=null, off=false;
+    const req=async()=>{ try{ if(navigator.wakeLock && document.visibilityState==='visible' && !off) lock=await navigator.wakeLock.request('screen'); }catch(e){} };
+    const vis=()=>{ if(document.visibilityState==='visible') req(); };
+    req(); document.addEventListener('visibilitychange',vis);
+    return ()=>{ off=true; document.removeEventListener('visibilitychange',vis); try{ lock && lock.release(); }catch(e){} };
+  },[]);
+  useEffect(()=>{ setFigOpen(null); setFixOpen(false); },[session.step]);
   const st=steps[session.step];
   const elapsed=(now-session.start)/1000;
   const resting = session.restEnd && session.restEnd>now;
@@ -1269,6 +1289,15 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
   const defW = prevW!=null ? prevW : sug && sug.last>0 ? sug.kg : null;
   const wVal = draft && draft.w!==undefined ? draft.w : (defW!=null ? String(toDisp(defW,u)) : '');
   const rVal = draft && draft.r!==undefined ? draft.r : '';
+  const incOf = ex => /barre/.test(ex.eq)||/machines/.test(ex.eq) ? 2.5 : 1;
+  const bump=(k,d)=>{
+    if(k==='w'){ const cur=parseFloat(String(wVal).replace(',','.'))||0; const step=u==='lb'?5:incOf(curEx); setDraft('w',String(Math.max(0,Math.round((cur+d*step)*10)/10))); }
+    else { const cur=rVal===''?(d>0?P[st.i].lo-1:P[st.i].lo+1):(+rVal||0); setDraft('r',String(Math.max(0,cur+d))); }
+  };
+  // charge prévue pour une série à venir : celle de la série précédente du même exercice, sinon la suggestion
+  const loadFor = ss => { const ex=EX[day.items[ss.i].exId]; if(ex.k!=='r') return null;
+    const a=logs[ss.i]||[]; for(let k=ss.set-1;k>=0;k--) if(a[k]&&a[k].w!=null) return a[k].w;
+    const sg=P[ss.i].type==='reps'?suggestLoad(ex.id,history,P[ss.i].hi,P[ss.i].deload):null; return sg&&sg.last>0?sg.kg:null; };
   const setDraft=(k,v)=>setSession(o=>({...o,draft:{...(o.draft&&o.draft.k===o.step?o.draft:{k:o.step}),[k]:v}}));
   const doneSets = steps.filter((s,idx)=>s.kind==='set' && logs[s.i] && logs[s.i][s.set] && logs[s.i][s.set].d).length;
   const totalSets = steps.filter(s=>s.kind==='set').length;
@@ -1301,9 +1330,11 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
       <div className="stack" style=${{gap:'6px'}}>
         <div className="row between"><span className="eyebrow">${day.format==='circuit'?'Tour '+(st.set+1)+' sur '+st.of+' · exercice '+(st.i+1)+'/'+day.items.length:'Série '+(st.set+1)+' sur '+st.of}</span>
           <button className="btn ghost sm" onClick=${swapHere}>${I.swap} Remplacer</button></div>
-        <div className="sessfig"><${Figure} key=${curEx.id} exId=${curEx.id}/></div>
         <h2 className="sess-ex">${curEx.n}</h2>
-        <p className="muted small">${curEx.c}</p>
+        ${(figOpen!=null ? figOpen : !(logs[st.i]||[]).some(x=>x&&x.d)) ? html`<div className="sessfig"><${Figure} key=${curEx.id} exId=${curEx.id}/></div>
+            <p className="muted small">${curEx.c}</p>
+            <button className="btn ghost sm" style=${{alignSelf:'flex-start'}} onClick=${()=>setFigOpen(false)}>Masquer le mouvement</button>`
+          : html`<button className="btn ghost sm" style=${{alignSelf:'flex-start'}} onClick=${()=>setFigOpen(true)}>Voir le mouvement et les consignes</button>`}
       </div>
       <div className="row" style=${{gap:'8px'}}>
         <span className="pill acc">Objectif : ${P[st.i].type==='time'?fmtDur(P[st.i].dur):(P[st.i].lo!==P[st.i].hi?P[st.i].lo+' à '+P[st.i].hi:P[st.i].lo)+' répétitions'}${P[st.i].side && !(day.format==='circuit'&&P[st.i].type==='time')?' par côté':''}</span>
@@ -1322,13 +1353,7 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
                     : html`<button className="btn pri block" onClick=${()=>{unlockAudio(); setSession(o=>({...o,workEnd:Date.now()+tDur*1000}));}}>Démarrer ${fmtDur(tDur)}</button>`}
         </div>`
       : html`<div className="stack">
-          <div className="grid2">
-            ${curEx.k==='r' ? html`<label className="f" htmlFor="s-w">Charge (${u})<input id="s-w" className="inp num" style=${{fontSize:'24px'}} type="number" inputMode="decimal" step="0.5" placeholder="0" value=${wVal} onChange=${e=>setDraft('w',e.target.value)}/></label>`
-              : html`<div className="f"><span>Charge</span><div className="inp" style=${{display:'flex',alignItems:'center',color:'var(--muted)'}}>Poids du corps</div></div>`}
-            <label className="f" htmlFor="s-r">Répétitions faites${P[st.i].side?' (par côté)':''}<input id="s-r" className="inp num" style=${{fontSize:'24px'}} type="number" inputMode="numeric" placeholder=${P[st.i].lo+'–'+P[st.i].hi} value=${rVal} onChange=${e=>setDraft('r',e.target.value)}/></label>
-          </div>
           ${curEx.k==='r' && !sug && prevW==null && html`<p className="small muted">Première fois : choisis une charge qui te permet ${P[st.i].hi} répétitions propres, avec 2 en réserve.</p>`}
-          <button className="btn pri block" style=${{minHeight:'52px',fontSize:'17px'}} disabled=${rVal===''} onClick=${()=>{unlockAudio(); completeSet({w:curEx.k==='r'?fromDisp(wVal,u):null,r:+rVal});}}>${rVal===''?'Saisis tes répétitions':'Série terminée'}</button>
         </div>`}
       ${(logs[st.i]||[]).some(x=>x&&x.d) && html`<div className="setgrid">
         <span className="h">Série</span><span className="h">Charge</span><span className="h">Rép. / temps</span><span></span>
@@ -1336,12 +1361,26 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
       </div>`}
     </section>`}
 
+    ${st.kind==='set' && P[st.i].type==='reps' && !resting && html`<div className="actbar"><div className="wrap">
+      <div className="grid2">
+        ${curEx.k==='r' ? html`<div><div className="lab">Charge (${u})</div><div className="stepper">
+            <button aria-label="Moins de charge" onClick=${()=>bump('w',-1)}>−</button>
+            <input id="s-w" className="inp num" type="number" inputMode="decimal" step="0.5" placeholder="0" value=${wVal} onChange=${e=>setDraft('w',e.target.value)}/>
+            <button aria-label="Plus de charge" onClick=${()=>bump('w',1)}>+</button></div></div>`
+          : html`<div><div className="lab">Charge</div><div className="inp" style=${{display:'flex',alignItems:'center',justifyContent:'center',color:'var(--muted)',minHeight:'44px'}}>Poids du corps</div></div>`}
+        <div><div className="lab">Répétitions${P[st.i].side?' par côté':''}</div><div className="stepper">
+          <button aria-label="Une répétition de moins" onClick=${()=>bump('r',-1)}>−</button>
+          <input id="s-r" className="inp num" type="number" inputMode="numeric" placeholder=${P[st.i].lo+'–'+P[st.i].hi} value=${rVal} onChange=${e=>setDraft('r',e.target.value)}/>
+          <button aria-label="Une répétition de plus" onClick=${()=>bump('r',1)}>+</button></div></div>
+      </div>
+      <button className="btn pri block" style=${{minHeight:'52px',fontSize:'17px'}} disabled=${rVal===''} onClick=${()=>{unlockAudio(); completeSet({w:curEx.k==='r'?fromDisp(wVal,u):null,r:+rVal});}}>${rVal===''?'Saisis tes répétitions':'Série '+(st.set+1)+' terminée'}</button>
+    </div></div>`}
     ${(st.kind==='set'||st.kind==='warmup') && (()=>{
       const circuit=day.format==='circuit';
       const rows=day.items.map((it,i)=>{ const tot=steps.filter(x=>x.kind==='set'&&x.i===i).length; const done=(logs[i]||[]).filter(l=>l&&l.d).length; return {i,ex:EX[it.exId],tot,done}; });
       const left=rows.filter(r=>r.done<r.tot).length;
-      return html`<section className="card stack">
-        <div className="row between"><h3>Ordre des exercices</h3><span className="small muted">${left} restant${left>1?'s':''}</span></div>
+      return html`<details className="card stack">
+        <summary className="row between" style=${{cursor:'pointer'}}><h3>Ordre des exercices</h3><span className="small muted">${left} restant${left>1?'s':''} · changer</span></summary>
         <p className="small muted">${circuit?'Choisis l\'exercice suivant du tour quand tu veux.':'Fais les exercices dans l\'ordre qui t\'arrange : touche « Maintenant » pour passer à un autre. Les séries déjà faites sont gardées.'}</p>
         <div className="stack" style=${{gap:'0'}}>${rows.map(r=>{ const cur=st.kind==='set'&&st.i===r.i; const fin=r.done>=r.tot;
           return html`<div key=${r.i} className="row between" style=${{padding:'9px 0',borderTop:'1px solid var(--line)',flexWrap:'nowrap'}}>
@@ -1349,7 +1388,7 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
             ${fin ? html`<span className="pill good">Fait</span>` : cur ? html`<span className="pill acc">En cours</span>`
               : html`<button className="btn sm" onClick=${()=>setSession(o=>reorderSteps(o,r.i))}>Maintenant</button>`}
           </div>`; })}</div>
-      </section>`;
+      </details>`;
     })()}
 
     ${st.kind==='cooldown' && html`<section className="card stack">
@@ -1373,11 +1412,20 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
       <div className="row"><button className="btn danger" onClick=${onAbort}>Abandonner</button><button className="btn" onClick=${()=>setConfirmQuit(false)}>Continuer la séance</button>${doneSets>0 && html`<button className="btn" onClick=${onFinish}>Enregistrer ce qui est fait</button>`}</div></div>`
       : html`<button className="btn ghost" onClick=${()=>setConfirmQuit(true)}>Quitter la séance</button>`}
 
+    ${st.kind==='set' && P[st.i].type==='reps' && html`<div className="actspace" aria-hidden="true"></div>`}
     ${resting && html`<div className="overlay" role="dialog" aria-label="Repos">
       <div className="inner">
         <span className="eyebrow">Repos</span>
         <div className="big timer num">${fmtClock((session.restEnd-now)/1000)}</div>
-        ${nextEx && html`<p className="muted">Ensuite : <b style=${{color:'var(--fg)'}}>${nextEx.n}</b>${nextSet && P[nextSet.i] ? ' · '+prescText(P[nextSet.i],true) : ''}</p>`}
+        ${nextEx && html`<p className="muted">Ensuite : <b style=${{color:'var(--fg)'}}>${nextEx.n}</b>${nextSet && P[nextSet.i] ? ' · '+prescText(P[nextSet.i],true) : ''}${nextSet && loadFor(nextSet)!=null ? ' · '+toDisp(loadFor(nextSet),u)+' '+u : ''}</p>`}
+        ${(()=>{ const ps=steps[session.step-1]; const l=ps&&ps.kind==='set'&&logs[ps.i]&&logs[ps.i][ps.set]; if(!l||!l.d||l.t!=null) return null; const ex=EX[day.items[ps.i].exId];
+          return html`<div className="stack" style=${{gap:'8px',alignItems:'center'}}>
+            <span className="small muted">Série validée : ${l.w!=null?toDisp(l.w,u)+' '+u+' × ':''}${l.r} rép. ${!fixOpen && html`<button className="btn ghost sm" onClick=${()=>setFixOpen(true)}>Corriger</button>`}</span>
+            ${fixOpen && html`<div className="fixrow">
+              ${ex.k==='r' && html`<input className="inp num" aria-label="Charge" type="number" inputMode="decimal" value=${toDisp(l.w,u)} onChange=${e=>setLog(ps.i,ps.set,{w:fromDisp(e.target.value,u)})}/><span className="small">${u} ×</span>`}
+              <input className="inp num" aria-label="Répétitions" type="number" inputMode="numeric" value=${l.r} onChange=${e=>setLog(ps.i,ps.set,{r:e.target.value===''?0:+e.target.value})}/><span className="small">rép.</span>
+              <button className="btn sm" onClick=${()=>setFixOpen(false)}>OK</button></div>`}
+          </div>`; })()}
         ${nextSet && (()=>{ const prevStep=steps[session.step-1]; const switching = day.format==='circuit' || !prevStep || prevStep.kind!=='set' || prevStep.i!==nextSet.i;
           const others=day.items.map((it,i)=>i).filter(i=>i!==nextSet.i && steps.slice(session.step).some(x=>x.kind==='set'&&x.i===i));
           return switching && others.length>0 && html`<div className="stack" style=${{gap:'8px',alignItems:'center'}}><span className="small muted">Ou choisis un autre exercice :</span>
@@ -1785,6 +1833,7 @@ function App(){
     <header className="top"><div className="wrap">
       <div className="brand">Faz<b>Fit</b></div>
       ${session && tab!=='go' && html`<button className="btn sm pri" onClick=${()=>setTab('go')}>Séance en cours</button>`}
+      ${session && tab==='go' && html`<button className="btn sm ghost" onClick=${()=>{setTab('prog');window.scrollTo(0,0);}}>Voir le programme</button>`}
       ${!session && profile && program && !editing && html`<span className="small muted">Semaine ${week} / ${program.weeks}</span>`}
     </div></header>
     <main className="wrap">
@@ -1795,7 +1844,7 @@ function App(){
       : tab==='track' ? html`<${TrackView} history=${history} setHistory=${setHistory} bw=${bw} setBw=${setBw} settings=${settings} profile=${profile} setProfile=${setProfile} watch=${watch} setWatch=${setWatch} toast=${setToast}/>`
       : html`<${ProfileView} profile=${profile} settings=${settings} setSettings=${setSettings} onEdit=${()=>{setEditing(true);window.scrollTo(0,0);}} onRegenerate=${()=>{setProgram(generate(profile));setTab('prog');setToast('Nouvelle version générée');}} onReset=${reset} onDemo=${demo} watch=${watch} setWatch=${setWatch}/>`}
     </main>
-    ${!needsQ && html`<nav className="tabs" aria-label="Navigation"><div className="wrap">
+    ${!needsQ && !(session && tab==='go') && html`<nav className="tabs" aria-label="Navigation"><div className="wrap">
       ${[['prog','Programme',I.prog],['go','Séance',I.go],['track','Suivi',I.chart],['me','Profil',I.user]].map(([k,l,ic])=>html`<button key=${k} aria-current=${tab===k?'page':undefined} onClick=${()=>{setTab(k);window.scrollTo(0,0);}}>${ic}<span>${l}</span></button>`)}
     </div></nav>`}
     ${toastMsg && html`<div className="toast" role="status">${toastMsg}</div>`}
