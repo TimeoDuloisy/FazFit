@@ -5,7 +5,8 @@ Application web d'entraînement sportif personnalisé, en français, pensée pou
 ## Fonctionnalités
 
 - **Questionnaire** en 6 étapes : profil, objectifs, blessures, lieu et matériel, planning, style et split, muscles prioritaires, exercices favoris ou exclus.
-- **Programme de 4 à 12 semaines** avec progression automatique par blocs de 4 semaines (3 semaines de montée, 1 semaine allégée).
+- **Programme de 4 à 12 semaines** en double progression : fourchette de répétitions fixe par exercice, la charge monte quand le haut de fourchette est atteint sur toutes les séries saisies. Semaine allégée toutes les 5 semaines (pas pour les débutants).
+- **Volume de coach** : séries et repos selon le type d'exercice (gros mouvement lourd, polyarticulaire, isolation, gainage), plafond de séries par muscle et par séance, ordre trié du plus lourd au plus léger, reps « par côté » pour les exercices unilatéraux.
 - **Séances construites par rôle** : chaque exercice a un rôle précis (développé à plat, incliné, écarté, triceps en isolation…). Une séance ne mélange pas les groupes musculaires.
 - **Modèles de séances** : full body, haut / bas, push / pull / legs et split par muscle, adaptés au nombre de séances.
 - **Plus de 110 exercices**, chacun avec ses consignes, une variante plus facile et une plus difficile, et un bouton pour le remplacer par un équivalent.
