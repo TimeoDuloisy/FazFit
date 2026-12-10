@@ -11,6 +11,9 @@ Application web d'entraînement sportif personnalisé, en français, pensée pou
 - **Modèles de séances** : full body, haut / bas, push / pull / legs et split par muscle, adaptés au nombre de séances.
 - **Plus de 110 exercices**, chacun avec ses consignes, une variante plus facile et une plus difficile, et un bouton pour le remplacer par un équivalent.
 - **Animation du mouvement** pour chaque exercice, avec les muscles travaillés en rouge.
+- **HIIT et circuits** : enchaînement automatique des efforts et récupérations, bips à 3, 2, 1, pause, bip à mi-temps pour changer de côté. Progression du HIIT par ratio effort / récupération (30/30 → 45/15) à durée constante.
+- **Cardio** : séances d'endurance fondamentale (zone 2), de fractionné et de tempo en rotation, qui progressent semaine après semaine.
+- **Zones sensibles** : versions adaptées (squat sur box, pont talons éloignés…) plutôt qu'un simple retrait des exercices.
 - **Mode séance** : saisie fixée en bas de l'écran avec boutons −/+, écran maintenu allumé, animation repliable, ordre des exercices au choix, chronomètre, minuteur de repos avec bip, charge prévue et correction de la dernière série pendant le repos, détail de la séance précédente et charge conseillée.
 - **Suivi** : jours actifs d'affilée, calendrier sur 12 semaines, poids corporel, charges, volume, historique.
 - **Montre Garmin (facultatif)** : import des fichiers exportés depuis Garmin Connect (CSV, TCX, FIT ou .zip) pour ajouter fréquence cardiaque, calories et courbe cardiaque aux séances.

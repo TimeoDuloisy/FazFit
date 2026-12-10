@@ -351,6 +351,8 @@ X('row_sac','Rowing avec sac à dos','hrow','dos,biceps','','dos',1,'rb','Sac ch
 X('leg_curl_glisse','Leg curl glissé au sol','ham_curl','ischios,fessiers','','genoux',2,'rb','Pont fessier, talons sur une serviette, fais glisser les pieds loin puis ramène-les sans baisser le bassin.','Une jambe tendue à la fois','Une seule jambe'),
 X('leg_curl_elas','Leg curl à l\'élastique','ham_curl','ischios','elastiques','genoux',1,'rb','Allongé sur le ventre, élastique fixé aux chevilles, plie les genoux lentement.','Élastique plus léger','Pause de 2 s'),
 X('abduction','Abduction de hanche','glutes','fessiers','machines|elastiques','hanches',1,'r','Élastique au-dessus des genoux ou machine, écarte les cuisses en contrôlant le retour.','Résistance plus légère','Pause de 2 s cuisses écartées'),
+X('box_squat','Squat sur box','squat','quadriceps,fessiers','','',1,'rb','Assieds-toi en contrôle sur une chaise ou un banc à hauteur de genoux, puis relève-toi sans élan. Amplitude limitée, plus doux pour les genoux.','Box plus haute','Tenir une charge contre la poitrine'),
+X('pont_talons','Pont fessier talons éloignés','ham_curl','ischios,fessiers','','',1,'rb','Allongé, talons posés loin des fesses, pousse dans les talons pour monter le bassin. Les ischios travaillent sans charger le dos ni plier fort les genoux.','Talons plus proches','Une jambe'),
 X('hack','Hack squat machine','leg_press','quadriceps,fessiers','machines','genoux',1,'r','Dos plaqué au dossier, pieds au milieu de la plateforme, descends sous 90° si tes genoux le permettent.','Presse à cuisses','Tempo 3 s en descente')
 );
 const EX = Object.fromEntries(DB.map(e=>[e.id,e]));
@@ -448,6 +450,7 @@ const TIER_RANK = {main:0,sec:1,ball:1,iso:2,core:3};
 // préférences de coach : les classiques passent devant, les choix de dépannage derrière
 const STAPLE = {squat_barre:4,goblet:2,presse:2,deadlift:2,rdl_h:4,hip_thrust:5,pont:2,dc_barre:4,dc_halt:4,dc_incl_h:3,dm_halt:3,dm_barre:2,row_h:3,row_b:2,row_poulie:3,tirage_v:3,tractions:3,chinups:3,leg_curl:3,leg_ext:2,elev_lat:2,face_pull:3,curl_h:2,pushdown:2,fentes_h:2,bulgare:3,planche:2,deadbug:2};
 const MAKESHIFT = new Set(['squat_pdc','squat_elas','good_morning','press_elas','row_sac','row_table','pompes_elas','floor_press','curl_serviette','abduction']);
+const NO_HIIT = new Set(['box_squat','bird_dog','deadbug','superman','course','velo','rameur','chaise','curl_serviette']);
 const NO_CIRCUIT = new Set(['negatives','tractions','dips','releves','squat_barre','front_squat','deadlift','dc_barre','dc_incl_b','dm_barre','row_b']);
 const RIR = {legere:'Garde 3 à 4 répétitions en réserve',moderee:'Garde 2 répétitions en réserve',elevee:'Isolation jusqu\'à 0 ou 1 répétition en réserve, gros mouvements 1 à 2'};
 
@@ -463,13 +466,14 @@ function allowed(ex,p,eq){
   return true;
 }
 function candidates(pat,p,eq,opts={}){
-  return DB.filter(e=>e.p===pat && allowed(e,p,eq) && (!opts.bodyweight || e.k!=='r') && (!opts.circuit || !NO_CIRCUIT.has(e.id)));
+  return DB.filter(e=>e.p===pat && allowed(e,p,eq) && (!opts.bodyweight || e.k!=='r') && (!opts.circuit || !NO_CIRCUIT.has(e.id)) && (!opts.hiit || !NO_HIIT.has(e.id)));
 }
 function scoreEx(e,ctx){
   const p=ctx.p; let s=ctx.rng()*2;
   s += STAPLE[e.id]||0;
   const loaded = ctx.eq.has('halteres')||ctx.eq.has('barre')||ctx.eq.has('machines')||ctx.eq.has('kettlebell');
   if(MAKESHIFT.has(e.id) && (loaded || e.id==='floor_press' && ctx.eq.has('banc'))) s-=5;
+  if(['box_squat','pont_talons'].includes(e.id) && !(p.blessures||[]).length) s-=4;
   if(BALLISTIC.has(e.id) && ['musculation','calisthenics'].includes(ctx.style) && ['muscle','force','forme'].includes(p.objectif)) s-=8;
   if((p.favoris||[]).includes(e.id)) s+=100;
   s += e.m.filter(m=>(p.prioritaires||[]).includes(m)).length*3;
@@ -623,16 +627,35 @@ function buildDay(style,i,wd,ctx){
     day.title='HIIT'; day.format='circuit';
     const pats=['cardio','squat','press_flat','cardio','lunge','core_dyn|core','cardio','hrow','glutes|hinge'];
     const n = p.duree<=20?4:p.duree<=40?6:8;
-    const on = {legere:30,moderee:40,elevee:45}[p.intensite]||40, off = 60-on;
-    for(const pat of pats){ if(day.items.length>=n) break; const ex=pick(pat,ctx,used,{bodyweight:!ctx.eq.has('kettlebell'),circuit:true}); if(!ex) continue; used.add(ex.id);
-      day.items.push({exId:ex.id,pat:ex.p,slot:pat,sch:{type:'time',sets:1,dur:on,rest:off}}); }
+    // ratio effort / récupération sur des blocs de 60 s ; la progression raccourcit la récup, la durée totale ne bouge pas
+    const on = {legere:30,moderee:35,elevee:40}[p.intensite]||35, off = 60-on;
+    for(const pat of pats){ if(day.items.length>=n) break; const ex=pick(pat,ctx,used,{bodyweight:!ctx.eq.has('kettlebell'),circuit:true,hiit:true}); if(!ex) continue; used.add(ex.id);
+      day.items.push({exId:ex.id,pat:ex.p,slot:pat,sch:{type:'time',sets:1,dur:on,rest:off,prog:'ratio'}}); }
     day.roundRest=60;
   } else if(style==='cardio'){
-    day.title='Cardio'; day.format='circuit';
-    const n = p.duree<=30?3:4;
-    for(let k=0;k<6 && day.items.length<n;k++){ const ex=pick(k===4?'core':'cardio',ctx,used); if(!ex) continue; used.add(ex.id);
-      day.items.push({exId:ex.id,pat:ex.p,slot:ex.p,sch:{type:'time',sets:1,dur:ex.id==='course'||ex.id==='velo'||ex.id==='rameur'?240:60,rest:30}}); }
-    day.roundRest=60;
+    // 3 types de séances en rotation : endurance fondamentale, fractionné, tempo
+    ctx.cIdx=(ctx.cIdx||0)+1;
+    const kind=['endu','int','tempo'][(ctx.cIdx-1)%3];
+    const mods=DB.filter(e=>['course','velo','rameur'].includes(e.id) && allowed(e,p,ctx.eq)).map(e=>e.id);
+    const alt = mods.length ? mods[(ctx.cIdx-1)%mods.length] : null;
+    const mid = alt || ['corde','jj','shadow','mountain','montees_genoux'].find(id=>allowed(EX[id],p,ctx.eq)) || 'shadow';
+    const work = Math.max(10,budget/60);
+    if(kind==='endu'){
+      day.title='Cardio · Endurance fondamentale'; day.format='sets';
+      day.items=[{exId:mid,pat:'cardio',slot:'cardio',sch:{type:'time',sets:1,dur:Math.min(60,Math.round(work))*60,rest:0,prog:'endu'},cue:'Allure facile : tu peux tenir une conversation (zone 2).'}];
+    } else if(kind==='int'){
+      day.title='Cardio · Fractionné'; day.format='sets';
+      const reps=Math.max(4,Math.min(8,Math.floor(work/4)));
+      day.items=[{exId:mid,pat:'cardio',slot:'cardio',sch:{type:'time',sets:reps,dur:120,rest:120,prog:'int'},cue:'2 min vite (difficile de parler), puis 2 min de récupération en trottinant ou pédalant doucement.'}];
+    } else {
+      day.title='Cardio · Tempo'; day.format='sets';
+      const blk=Math.max(6,Math.min(12,Math.floor((work-4)/2)));
+      day.items=[{exId:mid,pat:'cardio',slot:'cardio',sch:{type:'time',sets:2,dur:blk*60,rest:120,prog:'tempo'},cue:'Allure soutenue mais régulière : tu peux dire quelques mots, pas une phrase.'}];
+    }
+    if(!alt && day.items[0].sch.dur>300){ // sans machine ni course possible : on fractionne pour rester réaliste
+      day.items[0].sch={type:'time',sets:Math.max(4,Math.round(day.items[0].sch.dur*day.items[0].sch.sets/180)),dur:120,rest:60,prog:'int'}; day.items[0].cue='Rythme modéré, respiration contrôlée.';
+    }
+    day.roundRest=0;
   } else {
     day.title='Mobilité et yoga'; day.format='circuit';
     const n = p.duree<=20?5:p.duree<=40?7:9;
@@ -656,13 +679,13 @@ function dayEst(day){
     : day.items.reduce((s,it)=>s+itemTime(it.sch),0);
   return Math.round(t/60)+(day.warmup.length?7:0)+(day.cooldown.length?5:0);
 }
-const PROGRAM_V=3;
+const PROGRAM_V=4;
 function generate(p){
   const ctx={p,eq:eqSet(p),rng:rngFrom(Date.now()),use:{},sIdx:0};
   const mix=['musculation','hiit','musculation','mobilite','musculation','hiit','mobilite'];
   const jours=[...p.jours].sort((a,b)=>a-b);
   const days=jours.map((wd,i)=>buildDay(p.style==='melange'?mix[i]:p.style,i,wd,ctx));
-  return {v:PROGRAM_V,createdAt:Date.now(),weeks:p.semaines,days,note:['musculation','circuit','calisthenics','melange'].includes(p.style)?splitNote(p):''};
+  return {v:PROGRAM_V,createdAt:Date.now(),weeks:p.semaines,days,note:[['musculation','circuit','calisthenics','melange'].includes(p.style)?splitNote(p):'', (p.blessures||[]).length ? 'Zones sensibles prises en compte ('+p.blessures.join(', ')+') : les exercices qui les chargent sont remplacés par des versions adaptées. Si une douleur apparaît, arrête l\'exercice et demande l\'avis d\'un kiné.' : ''].filter(Boolean).join(' ')};
 }
 function alternatives(item,day,p){
   const eq=eqSet(p); const inDay=new Set(day.items.map(i=>i.exId));
@@ -681,9 +704,16 @@ function presc(it,week,weeks,niveau){
   const s=it.sch, side=!!s.side||UNI.has(it.exId);
   const deload=isDeload(week,weeks,niveau);
   let sets=s.sets, rest=s.rest, note='';
+  const step2=Math.floor((week-1)/2);
   if(s.type==='time'){
-    let dur = deload ? s.dur : s.dur + 5*Math.min(4,Math.floor((week-1)/2));
-    if(deload){ sets=Math.max(1,sets-1); note='Semaine allégée'; }
+    let dur=s.dur;
+    if(s.prog==='ratio'){ const k=deload?0:Math.min(3,step2); dur=Math.min(50,s.dur+5*k); rest=Math.max(10,s.rest-5*k); }
+    else if(s.prog==='endu'){ dur = deload ? Math.round(s.dur*.8/60)*60 : Math.min(Math.round(s.dur*1.3/60)*60, Math.round(s.dur*(1+.07*(week-1))/60)*60); }
+    else if(s.prog==='int'){ sets = deload ? Math.max(3,s.sets-2) : Math.min(10,s.sets+step2); }
+    else if(s.prog==='tempo'){ dur = deload ? s.dur : s.dur+60*Math.min(4,step2); }
+    else { dur = deload ? s.dur : s.dur + 5*Math.min(4,step2); if(deload) sets=Math.max(1,sets-1); }
+    if(deload) note='Semaine allégée';
+    else if(it.cue) note=it.cue;
     return {type:'time',sets,dur,rest,note,deload,side};
   }
   // double progression : fourchette fixe, la charge monte quand le haut de fourchette est atteint sur toutes les séries
@@ -980,7 +1010,7 @@ const ANIMS={
   hanches:{kf:[Q({t:-10,...LEGS(50,150),...ARMS(200,200)}),Q({t:-10,...LEGS(105,200),...ARMS(200,200)})],low:['hip','nto','fto'],dur:1200},
 };
 const ANIM_BY_PAT={squat:'squat',leg_press:'squat',quad_iso:'leg_ext',lunge:'lunge',hinge:'hinge',ham_curl:'leg_curl',glutes:'bridge',calves:'calf',press_flat:'pushup',press_incline:'bench',fly:'fly_stand',dips:'dips',ohp:'ohp',lateral:'lateral',hrow:'row',rear:'rear',back_iso:'superman',vpull:'vpull',curl:'curl',curl_alt:'curl',tri_iso:'ext_tri',tri_compound:'dips',core:'plank',core_dyn:'crunch',cardio:'jj',mobility:'ischios_str'};
-const ANIM_BY_EX={dc_incl_h:'bench_incline',dc_incl_b:'bench_incline',pompes_decl:'pushup_decl',ecarte_poulie:'fly_stand',pec_deck:'fly_stand',close_grip:'bench',dips_chaise:'dips',skull:'skull',kickback:'kickback',ext_elas:'ext_tri',curl_incl:'curl',curl_conc:'curl',curl_serviette:'curl',pullover:'pullover',tirage_bt:'tirage_bt',row_table:'row_inv',row_sac:'row',leg_curl_glisse:'bridge',leg_curl_elas:'leg_curl',abduction:'abduction',hack:'squat',goblet:'goblet',squat_elas:'goblet',squat_barre:'bsq',front_squat:'fsq',presse:'squat',chaise:'chaise',deadlift:'deadlift',swing:'swing',rdl_1j:'rdl1',good_morning:'hinge',
+const ANIM_BY_EX={box_squat:'chaise',pont_talons:'bridge',dc_incl_h:'bench_incline',dc_incl_b:'bench_incline',pompes_decl:'pushup_decl',ecarte_poulie:'fly_stand',pec_deck:'fly_stand',close_grip:'bench',dips_chaise:'dips',skull:'skull',kickback:'kickback',ext_elas:'ext_tri',curl_incl:'curl',curl_conc:'curl',curl_serviette:'curl',pullover:'pullover',tirage_bt:'tirage_bt',row_table:'row_inv',row_sac:'row',leg_curl_glisse:'bridge',leg_curl_elas:'leg_curl',abduction:'abduction',hack:'squat',goblet:'goblet',squat_elas:'goblet',squat_barre:'bsq',front_squat:'fsq',presse:'squat',chaise:'chaise',deadlift:'deadlift',swing:'swing',rdl_1j:'rdl1',good_morning:'hinge',
   hip_thrust:'bridge',pont:'bridge',leg_curl:'leg_curl',leg_ext:'leg_ext',dc_barre:'bench',dc_halt:'bench',floor_press:'bench',ecarte:'bench',chest_press:'bench',pompes_elas:'pushup',pompes_diamant:'pushup',
   dips:'dips',dips_banc:'dips',pike:'pike',y_raise:'superman',row_inv:'row_inv',row_elas:'row_seated',row_poulie:'row_seated',face_pull:'face_pull',oiseau:'rear',
   pushdown:'pushdown',planche:'plank',planche_lat:'plank',deadbug:'deadbug',crunch:'crunch',releves:'releves',russian:'russian',bird_dog:'bird_dog',hollow:'hollow',
@@ -1137,8 +1167,21 @@ function Figure({exId,compact}){
 const MUSCLE_SEG_LIST=Object.entries(MUSCLE_SEG);
 
 /* ---------- Programme ---------- */
-let SWAP_N=0;
-function ExerciseRow({it,pr,circuit,onSwap,altCount}){
+// schéma de l'exercice de remplacement : on garde le nombre de séries, on reprend reps et repos adaptés au nouvel exercice
+function schFor(ne,it,day,p){
+  if(day.format!=='circuit') return {...baseScheme(ne,ne.p,p),sets:it.sch.sets};
+  if(ne.k==='t' && it.sch.type!=='time') return {type:'time',sets:it.sch.sets,dur:40,rest:it.sch.rest};
+  return {...it.sch};
+}
+function AltList({alts,onPick,onClose}){
+  return html`<div className="stack" style=${{gap:'6px'}}>
+    <div className="row between"><span className="eyebrow">Remplacer par</span><button className="btn ghost sm" onClick=${onClose}>Fermer</button></div>
+    ${alts.slice(0,8).map(e=>html`<button key=${e.id} className="btn block" style=${{justifyContent:'space-between',textAlign:'left'}} onClick=${()=>onPick(e)}>
+      <span><b>${e.n}</b><br/><span className="small muted">${e.m.join(' · ')}</span></span>${I.swap}</button>`)}
+  </div>`;
+}
+function ExerciseRow({it,pr,circuit,onSwap,alts}){
+  const [pickOpen,setPickOpen]=useState(false); const altCount=alts.length;
   const [open,setOpen]=useState(false);
   const ex=EX[it.exId];
   return html`<div className="ex">
@@ -1154,19 +1197,17 @@ function ExerciseRow({it,pr,circuit,onSwap,altCount}){
       ${pr.note && html`<p><span className="pill acc">${pr.note}</span></p>`}
       <div className="var"><div><div className="eyebrow">Plus facile</div>${ex.e}</div><div><div className="eyebrow">Plus difficile</div>${ex.h}</div></div>
       <div className="row between"><span className="small muted">${altCount} équivalent${altCount>1?'s':''} disponible${altCount>1?'s':''}</span>
-        <button className="btn sm" disabled=${!altCount} onClick=${onSwap}>${I.swap} Remplacer</button></div>
+        <button className="btn sm" disabled=${!altCount} onClick=${()=>setPickOpen(!pickOpen)}>${I.swap} Remplacer</button></div>
+      ${pickOpen && html`<${AltList} alts=${alts} onPick=${e=>{setPickOpen(false);onSwap(e);}} onClose=${()=>setPickOpen(false)}/>`}
     </div>`}
   </div>`;
 }
 function ProgramView({profile,program,setProgram,week,setWeek,onStart,history,toast}){
   const goal=label(GOALS,profile.objectif);
   const doneThisWeek = useMemo(()=>new Set(history.filter(h=>h.week===week && h.programAt===program.createdAt).map(h=>h.dayIdx)),[history,week,program]);
-  const swap=(di,ii)=>{
+  const swap=(di,ii,ne)=>{
     const day=program.days[di], it=day.items[ii];
-    const alts=alternatives(it,day,profile); if(!alts.length) return;
-    const pos = ++SWAP_N;
-    const ne = alts[pos % alts.length];
-    const sch = ne.k==='t' && it.sch.type!=='time' ? {type:'time',sets:it.sch.sets,dur:40,rest:it.sch.rest} : ne.k!=='t' && it.sch.type==='time' ? (day.format==='circuit'? {...it.sch} : {type:'reps',sets:it.sch.sets,lo:10,hi:12,rest:it.sch.rest}) : it.sch;
+    const sch = schFor(ne,it,day,profile);
     const days=program.days.map((d,i)=> i!==di ? d : {...d,items:d.items.map((x,j)=> j!==ii ? x : {...x,exId:ne.id,sch})});
     setProgram({...program,days});
     toast(EX[it.exId].n+' remplacé par '+ne.n);
@@ -1198,7 +1239,7 @@ function ProgramView({profile,program,setProgram,week,setWeek,onStart,history,to
         ${day.warmup.length>0 && html`<div className="subhead"><span>Échauffement</span><span>~7 min</span></div>
           <div style=${{padding:'10px 16px'}}><ul className="list small">${day.warmup.map((w,i)=>html`<li key=${i}>${w}</li>`)}</ul></div>`}
         <div className="subhead"><span>${circuit ? (P[0]?P[0].sets:0)+' tours · enchaîne sans pause' : 'Corps de séance'}</span><span>${circuit ? 'récup '+fmtDur(P[0]?P[0].rest:0)+' entre exercices, '+fmtDur(day.roundRest)+' entre tours' : 'séries × répétitions'}</span></div>
-        ${day.items.map((it,ii)=>html`<${ExerciseRow} key=${ii+it.exId} it=${it} pr=${P[ii]} circuit=${circuit} altCount=${alternatives(it,day,profile).length} onSwap=${()=>swap(di,ii)}/>`)}
+        ${day.items.map((it,ii)=>html`<${ExerciseRow} key=${ii+it.exId} it=${it} pr=${P[ii]} circuit=${circuit} alts=${alternatives(it,day,profile)} onSwap=${ne=>swap(di,ii,ne)}/>`)}
         ${day.cooldown.length>0 && html`<div className="subhead"><span>Retour au calme</span><span>~5 min</span></div>
           <div style=${{padding:'10px 16px 14px'}}><ul className="list small">${day.cooldown.map(id=>html`<li key=${id}>${EX[id].n} · 45 s</li>`)}</ul></div>`}
       </article>`;
@@ -1209,6 +1250,7 @@ function ProgramView({profile,program,setProgram,week,setWeek,onStart,history,to
 /* ---------- Mode séance ---------- */
 let audioCtx=null;
 function beep(n=2){ try{ audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); for(let i=0;i<n;i++){ const o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.frequency.value=i===n-1?1046:784; o.connect(g); g.connect(audioCtx.destination); const t=audioCtx.currentTime+i*.22; g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(.25,t+.02); g.gain.exponentialRampToValueAtTime(.0001,t+.18); o.start(t); o.stop(t+.2);} }catch(e){} try{ navigator.vibrate && navigator.vibrate([120,80,120]); }catch(e){} }
+function tick(){ try{ audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); const o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.frequency.value=660; o.connect(g); g.connect(audioCtx.destination); const t=audioCtx.currentTime; g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(.2,t+.01); g.gain.exponentialRampToValueAtTime(.0001,t+.1); o.start(t); o.stop(t+.12); }catch(e){} }
 function unlockAudio(){ try{ audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); }catch(e){} }
 
 function useTick(active){ const [,f]=useState(0); useEffect(()=>{ if(!active) return; const t=setInterval(()=>f(x=>x+1),250); return ()=>clearInterval(t); },[active]); return Date.now(); }
@@ -1251,6 +1293,7 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
   const [confirmQuit,setConfirmQuit]=useState(false);
   const [figOpen,setFigOpen]=useState(null);   // null = automatique (ouverte à la 1re série d'un exercice)
   const [fixOpen,setFixOpen]=useState(false);
+  const [swapOpen,setSwapOpen]=useState(false);
   const day=session.day, P=session.P, steps=session.steps;
   // garde l'écran allumé pendant la séance (le minuteur de repos et ses bips en dépendent)
   useEffect(()=>{
@@ -1260,7 +1303,7 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
     req(); document.addEventListener('visibilitychange',vis);
     return ()=>{ off=true; document.removeEventListener('visibilitychange',vis); try{ lock && lock.release(); }catch(e){} };
   },[]);
-  useEffect(()=>{ setFigOpen(null); setFixOpen(false); },[session.step]);
+  useEffect(()=>{ setFigOpen(null); setFixOpen(false); setSwapOpen(false); },[session.step]);
   const st=steps[session.step];
   const elapsed=(now-session.start)/1000;
   const resting = session.restEnd && session.restEnd>now;
@@ -1268,10 +1311,16 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
   const firedRef=useRef({});
   // fin du repos / fin de l'effort chronométré
   useEffect(()=>{
-    if(session.restEnd && now>=session.restEnd && !firedRef.current['r'+session.restEnd]){ firedRef.current['r'+session.restEnd]=1; beep(3); setSession(s=>({...s,restEnd:null})); }
+    if(session.restEnd && now<session.restEnd){ const left=Math.ceil((session.restEnd-now)/1000); if(left<=3 && !firedRef.current['c'+session.restEnd+'_'+left]){ firedRef.current['c'+session.restEnd+'_'+left]=1; tick(); } }
+    if(session.restEnd && now>=session.restEnd && !firedRef.current['r'+session.restEnd]){ firedRef.current['r'+session.restEnd]=1; beep(autoNext?1:3); endRest(); }
     if(session.workEnd && sideSwitch && now>=session.workEnd-tDur*500 && now<session.workEnd && !firedRef.current['m'+session.workEnd]){ firedRef.current['m'+session.workEnd]=1; beep(1); }
     if(session.workEnd && now>=session.workEnd && !firedRef.current['w'+session.workEnd]){ firedRef.current['w'+session.workEnd]=1; beep(2); completeSet({r:null,w:null,t:tDur}); }
   });
+  // circuits et HIIT : l'effort suivant démarre seul à la fin de la récup
+  const autoNext = day.format==='circuit' && st && st.kind==='set' && P[st.i].type==='time';
+  function endRest(){ setSession(o=>({...o,restEnd:null,workEnd: autoNext && !o.paused ? Date.now()+tDur*1000 : o.workEnd})); }
+  function pause(){ setSession(o=>({...o,paused:{rest:o.restEnd?Math.max(0,o.restEnd-Date.now()):null,work:o.workEnd?Math.max(0,o.workEnd-Date.now()):null},restEnd:null,workEnd:null})); }
+  function resume(){ unlockAudio(); setSession(o=>{ const p=o.paused||{}; return {...o,paused:null,restEnd:p.rest!=null?Date.now()+p.rest:null,workEnd:p.work!=null?Date.now()+p.work:null}; }); }
   const logs=session.logs;
   const setLog=(i,s,val)=>setSession(o=>{ const L={...o.logs}; const arr=[...(L[i]||[])]; arr[s]={...(arr[s]||{}),...val}; L[i]=arr; return {...o,logs:L}; });
   function advance(rest){ setSession(o=>({...o,step:Math.min(o.step+1,o.steps.length-1),workEnd:null,restEnd: rest>0 ? Date.now()+rest*1000 : null})); window.scrollTo(0,0); }
@@ -1303,11 +1352,12 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
   const totalSets = steps.filter(s=>s.kind==='set').length;
   const nextSet = steps.slice(session.step).find(s=>s.kind==='set');
   const nextEx = nextSet ? EX[day.items[nextSet.i].exId] : null;
-  const swapHere=()=>{
-    const it=day.items[st.i]; const alts=alternatives(it,day,profile); if(!alts.length) return;
-    const ne=alts[(session.swaps||0)%alts.length];
-    const items=day.items.map((x,j)=>j===st.i?{...x,exId:ne.id}:x);
-    setSession(o=>({...o,day:{...o.day,items},swaps:(o.swaps||0)+1}));
+  const swapTo=ne=>{
+    const i=st.i, it=day.items[i]; const sch=schFor(ne,it,day,profile);
+    const nit={...it,exId:ne.id,pat:ne.p,sch};
+    const np=presc(nit,session.week,program.weeks,profile.niveau); np.sets=P[i].sets;
+    setSession(o=>({...o,day:{...o.day,items:o.day.items.map((x,j)=>j===i?nit:x)},P:o.P.map((x,j)=>j===i?np:x),draft:null}));
+    setSwapOpen(false);
   };
 
   return html`<div className="stack lg">
@@ -1329,8 +1379,10 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
     ${st.kind==='set' && html`<section className="card stack lg">
       <div className="stack" style=${{gap:'6px'}}>
         <div className="row between"><span className="eyebrow">${day.format==='circuit'?'Tour '+(st.set+1)+' sur '+st.of+' · exercice '+(st.i+1)+'/'+day.items.length:'Série '+(st.set+1)+' sur '+st.of}</span>
-          <button className="btn ghost sm" onClick=${swapHere}>${I.swap} Remplacer</button></div>
+          <button className="btn ghost sm" onClick=${()=>setSwapOpen(!swapOpen)}>${I.swap} Remplacer</button></div>
+        ${swapOpen && html`<${AltList} alts=${alternatives(day.items[st.i],day,profile)} onPick=${swapTo} onClose=${()=>setSwapOpen(false)}/>`}
         <h2 className="sess-ex">${curEx.n}</h2>
+        ${P[st.i].note && !P[st.i].deload && html`<p className="small" style=${{fontWeight:600}}>${P[st.i].note}</p>`}
         ${(figOpen!=null ? figOpen : !(logs[st.i]||[]).some(x=>x&&x.d)) ? html`<div className="sessfig"><${Figure} key=${curEx.id} exId=${curEx.id}/></div>
             <p className="muted small">${curEx.c}</p>
             <button className="btn ghost sm" style=${{alignSelf:'flex-start'}} onClick=${()=>setFigOpen(false)}>Masquer le mouvement</button>`
@@ -1347,10 +1399,13 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
         : sug.hit && curEx.k!=='r' ? 'Haut de fourchette atteint la dernière fois : passe à la version plus difficile ('+curEx.h.toLowerCase()+').'
         : 'Même charge que la dernière fois : essaie de faire 1 répétition de plus sur au moins une série.'}</p>`}
       ${P[st.i].type==='time' ? html`<div className="stack" style=${{alignItems:'center'}}>
-          <div className="big timer num">${working ? fmtClock((session.workEnd-now)/1000) : fmtClock(tDur)}</div>
+          <div className="big timer num">${working ? fmtClock((session.workEnd-now)/1000) : session.paused && session.paused.work!=null ? fmtClock(session.paused.work/1000) : fmtClock(tDur)}</div>
+          ${session.paused && html`<span className="pill warn">En pause${session.paused.rest!=null?' · récup restante '+fmtClock(session.paused.rest/1000):''}</span>`}
           ${sideSwitch && html`<p className="small muted">Un bip à mi-temps : change de côté.</p>`}
-          ${working ? html`<button className="btn block" onClick=${()=>completeSet({t:Math.round(tDur-(session.workEnd-now)/1000)})}>Arrêter et valider</button>`
-                    : html`<button className="btn pri block" onClick=${()=>{unlockAudio(); setSession(o=>({...o,workEnd:Date.now()+tDur*1000}));}}>Démarrer ${fmtDur(tDur)}</button>`}
+          ${session.paused ? html`<button className="btn pri block" onClick=${resume}>Reprendre</button>`
+            : working ? html`<div className="row" style=${{width:'100%',flexWrap:'nowrap'}}><button className="btn" style=${{flex:1}} onClick=${pause}>Pause</button><button className="btn" style=${{flex:2}} onClick=${()=>completeSet({t:Math.round(tDur-(session.workEnd-now)/1000)})}>Arrêter et valider</button></div>`
+            : html`<button className="btn pri block" onClick=${()=>{unlockAudio(); setSession(o=>({...o,workEnd:Date.now()+tDur*1000}));}}>Démarrer ${fmtDur(tDur)}</button>`}
+          ${day.format==='circuit' && html`<p className="small muted" style=${{textAlign:'center'}}>Enchaînement automatique : après la récup, l'exercice suivant démarre seul (bips à 3, 2, 1).</p>`}
         </div>`
       : html`<div className="stack">
           ${curEx.k==='r' && !sug && prevW==null && html`<p className="small muted">Première fois : choisis une charge qui te permet ${P[st.i].hi} répétitions propres, avec 2 en réserve.</p>`}
@@ -1415,7 +1470,7 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
     ${st.kind==='set' && P[st.i].type==='reps' && html`<div className="actspace" aria-hidden="true"></div>`}
     ${resting && html`<div className="overlay" role="dialog" aria-label="Repos">
       <div className="inner">
-        <span className="eyebrow">Repos</span>
+        <span className="eyebrow">${day.style==='cardio'?'Récupération active':'Repos'}</span>
         <div className="big timer num">${fmtClock((session.restEnd-now)/1000)}</div>
         ${nextEx && html`<p className="muted">Ensuite : <b style=${{color:'var(--fg)'}}>${nextEx.n}</b>${nextSet && P[nextSet.i] ? ' · '+prescText(P[nextSet.i],true) : ''}${nextSet && loadFor(nextSet)!=null ? ' · '+toDisp(loadFor(nextSet),u)+' '+u : ''}</p>`}
         ${(()=>{ const ps=steps[session.step-1]; const l=ps&&ps.kind==='set'&&logs[ps.i]&&logs[ps.i][ps.set]; if(!l||!l.d||l.t!=null) return null; const ex=EX[day.items[ps.i].exId];
@@ -1433,7 +1488,8 @@ function SessionView({session,setSession,program,profile,settings,history,onFini
         <div className="row" style=${{justifyContent:'center'}}>
           <button className="btn" onClick=${()=>setSession(o=>({...o,restEnd:Math.max(Date.now(),o.restEnd-15000)}))}>−15 s</button>
           <button className="btn" onClick=${()=>setSession(o=>({...o,restEnd:o.restEnd+15000}))}>+15 s</button>
-          <button className="btn pri" onClick=${()=>setSession(o=>({...o,restEnd:null}))}>Passer le repos</button>
+          ${autoNext && html`<button className="btn" onClick=${pause}>Pause</button>`}
+          <button className="btn pri" onClick=${()=>{unlockAudio();endRest();}}>Passer le repos</button>
         </div>
       </div>
     </div>`}
@@ -1788,7 +1844,8 @@ function App(){
 
   const progWeek = useMemo(()=>{
     if(!program) return 1;
-    const n=history.filter(h=>h.programAt===program.createdAt).length;
+    // séances distinctes (semaine, jour) : refaire une séance ne fait pas avancer la semaine
+    const n=new Set(history.filter(h=>h.programAt===program.createdAt).map(h=>h.week+':'+h.dayIdx)).size;
     return Math.min(program.weeks,Math.floor(n/Math.max(1,program.days.length))+1);
   },[program,history]);
   const [week,setWeek]=useState(progWeek);
@@ -1796,9 +1853,11 @@ function App(){
 
   const finishQuestionnaire=p=>{
     const first=!profile;
-    setProfile(p); setProgram(generate(p)); setEditing(false); setTab('prog');
+    // modifier le profil garde la progression : même identifiant de programme, donc même semaine
+    const np=generate(p); if(program) np.createdAt=program.createdAt;
+    setProfile(p); setProgram(np); setEditing(false); setTab('prog');
     if(first && p.poids) setBw(b=>b.length?b:[{date:Date.now(),kg:p.poids}]);
-    setToast(first?'Programme généré':'Programme mis à jour');
+    setToast(first?'Programme généré':'Programme mis à jour, tu restes en semaine '+week);
     window.scrollTo(0,0);
   };
   const start=di=>{
@@ -1842,7 +1901,7 @@ function App(){
       : tab==='go' ? (session ? html`<${SessionView} session=${session} setSession=${setSession} program=${program} profile=${profile} settings=${settings} history=${history} onFinish=${finish} onAbort=${()=>{setSession(null);setTab('prog');}}/>`
                               : html`<${SessionPicker} program=${program} profile=${profile} week=${week} history=${history} onStart=${start}/>`)
       : tab==='track' ? html`<${TrackView} history=${history} setHistory=${setHistory} bw=${bw} setBw=${setBw} settings=${settings} profile=${profile} setProfile=${setProfile} watch=${watch} setWatch=${setWatch} toast=${setToast}/>`
-      : html`<${ProfileView} profile=${profile} settings=${settings} setSettings=${setSettings} onEdit=${()=>{setEditing(true);window.scrollTo(0,0);}} onRegenerate=${()=>{setProgram(generate(profile));setTab('prog');setToast('Nouvelle version générée');}} onReset=${reset} onDemo=${demo} watch=${watch} setWatch=${setWatch}/>`}
+      : html`<${ProfileView} profile=${profile} settings=${settings} setSettings=${setSettings} onEdit=${()=>{setEditing(true);window.scrollTo(0,0);}} onRegenerate=${()=>{const np=generate(profile); if(program) np.createdAt=program.createdAt; setProgram(np);setTab('prog');setToast('Nouvelle version générée, tu restes en semaine '+week);}} onReset=${reset} onDemo=${demo} watch=${watch} setWatch=${setWatch}/>`}
     </main>
     ${!needsQ && !(session && tab==='go') && html`<nav className="tabs" aria-label="Navigation"><div className="wrap">
       ${[['prog','Programme',I.prog],['go','Séance',I.go],['track','Suivi',I.chart],['me','Profil',I.user]].map(([k,l,ic])=>html`<button key=${k} aria-current=${tab===k?'page':undefined} onClick=${()=>{setTab(k);window.scrollTo(0,0);}}>${ic}<span>${l}</span></button>`)}
